@@ -1,0 +1,224 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  role          String    @default("USER")
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  credits       UserCredits?
+  entitlement   UserEntitlement?
+  settings      UserSettings?
+  transactions  CreditTransaction[]
+  images        ProcessedImage[]
+  records       ComplianceRecord[]
+  batchJobs     BatchJob[]
+  payments      PaymentOrder[]
+  feedbacks     RejectionFeedback[]
+  apiKeys       ApiKey[]
+}
+
+model EmailVerification {
+  id        String   @id @default(cuid())
+  email     String
+  code      String
+  type      String
+  used      Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model UserCredits {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  balance     Int      @default(0)
+  totalEarned Int      @default(0)
+  totalUsed   Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions CreditTransaction[]
+}
+
+model UserEntitlement {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  plan              String    @default("FREE")
+  skuAuditRemaining Int       @default(0)
+  apiEnabled        Boolean   @default(false)
+  appealPackEnabled Boolean   @default(false)
+  expiresAt         DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSettings {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  ruleAlertEmail     Boolean  @default(true)
+  wechatNotifyToken  String?
+  updatedAt          DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ApiKey {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  keyHash    String    @unique
+  keyPrefix  String
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CreditTransaction {
+  id          String   @id @default(cuid())
+  userId      String
+  creditsId   String
+  amount      Int
+  type        String
+  description String?
+  imageId     String?
+  createdAt   DateTime @default(now())
+
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credits UserCredits @relation(fields: [creditsId], references: [id], onDelete: Cascade)
+}
+
+model ProcessedImage {
+  id          String    @id @default(cuid())
+  userId      String
+  status      String    @default("PROCESSING")
+  sourceKey   String
+  resultKey   String?
+  asin        String?
+  category    String    @default("general")
+  creditsUsed Int       @default(1)
+  width       Int?
+  height      Int?
+  error       String?
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ComplianceRecord {
+  id          String   @id @default(cuid())
+  userId      String
+  asin        String?
+  category    String   @default("general")
+  recordType  String
+  sourceKey   String?
+  resultKey   String?
+  fileName    String?
+  reportJson  String
+  passed      Boolean
+  riskScore   Int
+  riskLevel   String
+  ruleVersion     String   @default("2026.05.1")
+  imageId         String?
+  perceptualHash  String?
+  createdAt       DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, asin])
+  @@index([userId, createdAt])
+}
+
+model BatchJob {
+  id             String    @id @default(cuid())
+  userId         String
+  status         String    @default("PROCESSING")
+  mode           String    @default("check")
+  category       String    @default("general")
+  sourceType     String    @default("zip")
+  totalItems     Int
+  processedItems Int       @default(0)
+  passedItems    Int       @default(0)
+  failedItems    Int       @default(0)
+  creditsUsed    Int       @default(0)
+  zipKey         String?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items BatchItem[]
+}
+
+model BatchItem {
+  id         String  @id @default(cuid())
+  batchId    String
+  fileName   String
+  asin       String?
+  status     String  @default("PENDING")
+  reportJson String?
+  resultKey  String?
+  passed     Boolean?
+  riskScore  Int?
+  error      String?
+
+  batch BatchJob @relation(fields: [batchId], references: [id], onDelete: Cascade)
+}
+
+model PaymentOrder {
+  id              String    @id @default(cuid())
+  userId          String
+  stripeSessionId String?   @unique
+  packageType     String
+  amountCents     Int
+  creditsGranted  Int       @default(0)
+  status          String    @default("PENDING")
+  createdAt       DateTime  @default(now())
+  completedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RejectionFeedback {
+  id        String   @id @default(cuid())
+  userId    String
+  recordId  String?
+  asin      String?
+  reason    String?
+  notes     String?
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RuleVersionLog {
+  id        String   @id @default(cuid())
+  version   String   @unique
+  title     String
+  summary   String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model CategoryStats {
+  id            String   @id @default(cuid())
+  category      String   @unique
+  rejectionRate Float    @default(0)
+  sampleSize    Int      @default(0)
+  topReasons    String   @default("[]")
+  updatedAt     DateTime @updatedAt
+}
