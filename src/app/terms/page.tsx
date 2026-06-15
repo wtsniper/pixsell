@@ -50,7 +50,10 @@ export default function TermsPage() {
         </Section>
 
         <Section title="支付">
-          <p>由 Stripe 处理。价格以定价页为准。继续使用即表示同意本协议。</p>
+          <p>
+            由 PayPal 处理（美元计价）。Pro/Business 为 30 天权益包，到期需重新购买。
+            价格以定价页为准。继续使用即表示同意本协议。
+          </p>
         </Section>
 
         <p className="mt-10 text-sm">

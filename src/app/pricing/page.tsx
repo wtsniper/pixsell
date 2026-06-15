@@ -5,13 +5,22 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Header } from "@/components/Header";
 import { PACKAGES } from "@/lib/stripe/packages";
+import { paypalAmountUsd } from "@/lib/payments/provider";
 import { CheckCircle2, Loader2 } from "lucide-react";
+
+function usdLabel(packageType: string): string {
+  const pkg = PACKAGES.find((p) => p.type === packageType);
+  return pkg ? paypalAmountUsd(pkg) : "—";
+}
 
 function PricingContent() {
   const searchParams = useSearchParams();
   const checkout = searchParams.get("checkout");
+  const provider = searchParams.get("provider");
+  const paypalToken = searchParams.get("token");
   const [user, setUser] = useState<{ credits?: number } | null>(null);
   const [loadingPkg, setLoadingPkg] = useState<string | null>(null);
+  const [capturing, setCapturing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -22,12 +31,37 @@ function PricingContent() {
   }, []);
 
   useEffect(() => {
-    if (checkout === "success") {
-      setMessage("支付成功，积分已到账（若未刷新请重新进入账户页）");
-    } else if (checkout === "cancel") {
+    if (checkout === "cancel") {
       setMessage("支付已取消");
+      return;
     }
-  }, [checkout]);
+
+    if (checkout !== "success") return;
+
+    if (provider === "paypal" && paypalToken) {
+      setCapturing(true);
+      fetch("/api/payments/paypal/capture", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ paypalOrderId: paypalToken }),
+      })
+        .then(async (r) => {
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error ?? "支付确认失败");
+          setMessage(data.message ?? "支付成功，积分已到账");
+          const me = await fetch("/api/auth/me").then((res) => res.json());
+          setUser(me.user);
+        })
+        .catch((err) => {
+          setMessage(err instanceof Error ? err.message : "支付确认失败");
+        })
+        .finally(() => setCapturing(false));
+      return;
+    }
+
+    setMessage("支付成功，积分已到账（若未刷新请重新进入账户页）");
+  }, [checkout, provider, paypalToken]);
 
   const buy = async (packageType: string) => {
     if (!user) {
@@ -74,8 +108,14 @@ function PricingContent() {
         </p>
 
         {message && (
-          <div className="mx-auto mt-6 max-w-lg rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-sm text-emerald-800">
-            {message}
+          <div
+            className={`mx-auto mt-6 max-w-lg rounded-xl border px-4 py-3 text-center text-sm ${
+              message.includes("失败") || message.includes("取消")
+                ? "border-amber-200 bg-amber-50 text-amber-800"
+                : "border-emerald-200 bg-emerald-50 text-emerald-800"
+            }`}
+          >
+            {capturing ? "正在确认 PayPal 支付…" : message}
           </div>
         )}
 
@@ -102,7 +142,13 @@ function PricingContent() {
               }`}
             >
               <h3 className="font-semibold">{pkg.label}</h3>
-              <p className="mt-2 text-3xl font-bold">¥{pkg.priceCny}{pkg.mode === "subscription" ? "/月" : ""}</p>
+              <p className="mt-2 text-3xl font-bold">
+                ¥{pkg.priceCny}
+                {pkg.mode === "subscription" ? "/月" : ""}
+              </p>
+              <p className="mt-1 text-xs text-zinc-500">
+                PayPal 约 ${usdLabel(pkg.type)}
+              </p>
               <p className="mt-2 text-sm text-zinc-600">
                 {pkg.credits > 0 ? `${pkg.credits} 积分` : "500 SKU 批量审计权限"}
               </p>
@@ -137,7 +183,7 @@ function PricingContent() {
           <Link href="/terms" className="text-orange-600 hover:underline">
             用户协议与退款说明
           </Link>
-          。支付由 Stripe 安全处理。
+          。支付由 PayPal 安全处理（美元计价，约等于所示人民币价格）。
         </p>
       </main>
     </>

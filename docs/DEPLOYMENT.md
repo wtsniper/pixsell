@@ -42,45 +42,53 @@
 
 ---
 
-## 5. Stripe 收费
+## 5. PayPal 收费（推荐，大陆个人可用）
 
-### 5.1 创建 Product / Price
+### 5.1 注册 PayPal 开发者
 
-| 套餐 | Stripe 类型 | 建议价 | 环境变量 |
-|------|-------------|--------|----------|
-| 100 积分 | One-time | ¥49 | `STRIPE_PRICE_CREDITS_100` |
-| 500 积分 | One-time | ¥199 | `STRIPE_PRICE_CREDITS_500` |
-| Pro | Monthly | ¥99 | `STRIPE_PRICE_PRO` |
-| Business | Monthly | ¥399 | `STRIPE_PRICE_BUSINESS` |
-| SKU 审计包 | One-time | ¥199 | `STRIPE_PRICE_SKU_AUDIT` |
+1. 登录 [developer.paypal.com](https://developer.paypal.com)
+2. **Apps & Credentials** → Create App（Sandbox 先测）
+3. 复制 **Client ID** 和 **Secret**
 
 ### 5.2 Vercel 环境变量
 
 ```
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRICE_CREDITS_100=price_...
-（其余 Price ID 同上）
+PAYPAL_CLIENT_ID=你的Client ID
+PAYPAL_CLIENT_SECRET=你的Secret
+PAYPAL_MODE=sandbox
+PAYPAL_CURRENCY=USD
 ALLOW_DEV_PAYMENTS=false
 ```
 
-### 5.3 Webhook
+上线后把 `PAYPAL_MODE` 改为 `live`，并换成 Live 应用的密钥。
 
-- URL：`https://pixsell.aigcroom.shop/api/payments/webhook`
-- 事件：
-  - `checkout.session.completed` — 首次购买 / 订阅开通
-  - `invoice.paid` — 订阅月续费加积分
-  - `customer.subscription.deleted` — 取消订阅降级
+### 5.3 美元定价（自动）
 
-### 5.4 测试
+| 套餐 | 人民币展示 | PayPal 扣款 |
+|------|------------|-------------|
+| 100 积分 | ¥49 | $6.99 |
+| 500 积分 | ¥199 | $27.99 |
+| Pro（30 天） | ¥99 | $13.99 |
+| Business（30 天） | ¥399 | $54.99 |
+| SKU 审计包 | ¥199 | $27.99 |
 
-1. Stripe **Test mode** + 卡号 `4242 4242 4242 4242`
-2. 登录 → `/pricing` → 购买 100 积分
-3. 确认 `/account` 积分增加
-4. 切换 **Live mode** 密钥
+> Pro/Business 通过 PayPal 为**一次性购买 30 天权益**，到期需再次购买（暂无自动续费）。
+
+### 5.4 测试流程
+
+1. Sandbox 模式 + PayPal 沙盒买家账号
+2. 登录 pixsell → `/pricing` → 购买 100 积分
+3. 跳转 PayPal 批准 → 回到定价页自动确认
+4. `/account` 查看积分是否增加
+5. 通过后切换 Live 密钥
 
 ---
 
+## 5b. Stripe 收费（可选，需海外主体）
+
+配置 `STRIPE_*` 且**未配置 PayPal** 时启用。Webhook 见原 Stripe 文档。
+
+---
 ## 6. 上线前检查清单
 
 - [ ] `SESSION_SECRET` 已换随机值
@@ -88,7 +96,7 @@ ALLOW_DEV_PAYMENTS=false
 - [ ] `NEXT_PUBLIC_SITE_URL` 正确
 - [ ] Neon 有表、注册可用
 - [ ] R2 已配，修复图可下载
-- [ ] Stripe Test 支付通过
+- [ ] PayPal Sandbox 支付通过（或 Stripe）
 - [ ] `/privacy` `/terms` 可访问
 
 ---

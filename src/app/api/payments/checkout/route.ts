@@ -7,15 +7,9 @@ import {
   siteBaseUrl,
   grantCreditsForPackage,
 } from "@/lib/stripe";
+import { createPayPalOrder } from "@/lib/paypal";
+import { devPaymentsAllowed, preferPayPal, paypalAmountUsd } from "@/lib/payments/provider";
 import { prisma } from "@/lib/prisma";
-
-function devPaymentsAllowed(): boolean {
-  return (
-    process.env.NODE_ENV === "development" ||
-    process.env.ALLOW_DEV_PAYMENTS === "true" ||
-    !process.env.STRIPE_SECRET_KEY
-  );
-}
 
 export async function POST(request: NextRequest) {
   const session = await requireAuth(request);
@@ -28,14 +22,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "无效套餐" }, { status: 400 });
     }
 
-    const stripe = getStripe();
-    const priceId = process.env[pkg.stripePriceEnv];
-
-    if (!stripe || !priceId) {
-      if (!devPaymentsAllowed()) {
-        return NextResponse.json({ error: "支付未配置" }, { status: 503 });
-      }
-
+    if (devPaymentsAllowed()) {
       const credits = await grantCreditsForPackage(session.id, pkg);
       await prisma.paymentOrder.create({
         data: {
@@ -44,6 +31,7 @@ export async function POST(request: NextRequest) {
           amountCents: pkg.priceCny * 100,
           creditsGranted: credits,
           status: PaymentStatus.COMPLETED,
+          paymentProvider: "dev",
           completedAt: new Date(),
         },
       });
@@ -56,6 +44,48 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const base = siteBaseUrl();
+
+    if (preferPayPal()) {
+      const order = await prisma.paymentOrder.create({
+        data: {
+          userId: session.id,
+          packageType: pkg.type,
+          amountCents: Math.round(parseFloat(paypalAmountUsd(pkg)) * 100),
+          creditsGranted: 0,
+          status: PaymentStatus.PENDING,
+          paymentProvider: "paypal",
+        },
+      });
+
+      const subNote =
+        pkg.mode === "subscription" ? "（30 天权益，到期需重新购买）" : "";
+      const paypal = await createPayPalOrder({
+        amountUsd: paypalAmountUsd(pkg),
+        description: `PixSell ${pkg.label}${subNote}`,
+        customId: order.id,
+        returnUrl: `${base}/pricing?checkout=success&provider=paypal&token={token}`,
+        cancelUrl: `${base}/pricing?checkout=cancel&provider=paypal`,
+      });
+
+      await prisma.paymentOrder.update({
+        where: { id: order.id },
+        data: { paypalOrderId: paypal.paypalOrderId },
+      });
+
+      return NextResponse.json({
+        url: paypal.approveUrl,
+        provider: "paypal",
+      });
+    }
+
+    const stripe = getStripe();
+    const priceId = process.env[pkg.stripePriceEnv];
+
+    if (!stripe || !priceId) {
+      return NextResponse.json({ error: "支付未配置，请联系管理员" }, { status: 503 });
+    }
+
     const order = await prisma.paymentOrder.create({
       data: {
         userId: session.id,
@@ -63,10 +93,10 @@ export async function POST(request: NextRequest) {
         amountCents: pkg.priceCny * 100,
         creditsGranted: pkg.credits,
         status: PaymentStatus.PENDING,
+        paymentProvider: "stripe",
       },
     });
 
-    const base = siteBaseUrl();
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: pkg.mode,
       payment_method_types: ["card"],
@@ -91,7 +121,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Stripe 未返回支付链接" }, { status: 502 });
     }
 
-    return NextResponse.json({ url: checkoutSession.url });
+    return NextResponse.json({ url: checkoutSession.url, provider: "stripe" });
   } catch (error) {
     console.error("[payments/checkout]", error);
     return NextResponse.json({ error: "创建支付失败" }, { status: 500 });

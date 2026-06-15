@@ -4,6 +4,7 @@ export interface CreditPackageInfo {
   type: (typeof CreditPackage)[keyof typeof CreditPackage];
   label: string;
   priceCny: number;
+  priceUsd?: string;
   credits: number;
   stripePriceEnv: string;
   mode: "payment" | "subscription";

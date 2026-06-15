@@ -183,9 +183,12 @@ model BatchItem {
 model PaymentOrder {
   id                   String    @id @default(cuid())
   userId               String
+  paymentProvider      String?
   stripeSessionId      String?   @unique
   stripeInvoiceId      String?   @unique
   stripeSubscriptionId String?
+  paypalOrderId        String?   @unique
+  paypalCaptureId      String?   @unique
   packageType          String
   amountCents          Int
   creditsGranted       Int       @default(0)
