@@ -52,14 +52,16 @@ model UserCredits {
 }
 
 model UserEntitlement {
-  id                String    @id @default(cuid())
-  userId            String    @unique
-  plan              String    @default("FREE")
-  skuAuditRemaining Int       @default(0)
-  apiEnabled        Boolean   @default(false)
-  appealPackEnabled Boolean   @default(false)
-  expiresAt         DateTime?
-  updatedAt         DateTime  @updatedAt
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  plan                 String    @default("FREE")
+  skuAuditRemaining    Int       @default(0)
+  apiEnabled           Boolean   @default(false)
+  appealPackEnabled    Boolean   @default(false)
+  expiresAt            DateTime?
+  stripeSubscriptionId String?   @unique
+  stripeCustomerId     String?
+  updatedAt            DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -179,15 +181,17 @@ model BatchItem {
 }
 
 model PaymentOrder {
-  id              String    @id @default(cuid())
-  userId          String
-  stripeSessionId String?   @unique
-  packageType     String
-  amountCents     Int
-  creditsGranted  Int       @default(0)
-  status          String    @default("PENDING")
-  createdAt       DateTime  @default(now())
-  completedAt     DateTime?
+  id                   String    @id @default(cuid())
+  userId               String
+  stripeSessionId      String?   @unique
+  stripeInvoiceId      String?   @unique
+  stripeSubscriptionId String?
+  packageType          String
+  amountCents          Int
+  creditsGranted       Int       @default(0)
+  status               String    @default("PENDING")
+  createdAt            DateTime  @default(now())
+  completedAt          DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -222,3 +226,4 @@ model CategoryStats {
   topReasons    String   @default("[]")
   updatedAt     DateTime @updatedAt
 }
+

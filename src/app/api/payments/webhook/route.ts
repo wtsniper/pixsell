@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
-import { PaymentStatus } from "@/lib/constants";
-import { getPackage, grantCreditsForPackage } from "@/lib/stripe";
-import { prisma } from "@/lib/prisma";
+import {
+  handleCheckoutSessionCompleted,
+  handleInvoicePaid,
+  handleSubscriptionDeleted,
+} from "@/lib/stripe/webhook-handlers";
 
 export async function POST(request: NextRequest) {
   const stripeSecret = process.env.STRIPE_SECRET_KEY;
@@ -28,56 +30,25 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session;
-    const userId = session.metadata?.userId;
-    const packageType = session.metadata?.packageType;
-    const orderId = session.metadata?.orderId;
-
-    if (!userId || !packageType) {
-      return NextResponse.json({ received: true });
+  try {
+    switch (event.type) {
+      case "checkout.session.completed":
+        await handleCheckoutSessionCompleted(
+          event.data.object as Stripe.Checkout.Session
+        );
+        break;
+      case "invoice.paid":
+        await handleInvoicePaid(event.data.object as Stripe.Invoice);
+        break;
+      case "customer.subscription.deleted":
+        await handleSubscriptionDeleted(event.data.object as Stripe.Subscription);
+        break;
+      default:
+        break;
     }
-
-    const existing = orderId
-      ? await prisma.paymentOrder.findUnique({ where: { id: orderId } })
-      : await prisma.paymentOrder.findUnique({
-          where: { stripeSessionId: session.id },
-        });
-
-    if (existing?.status === PaymentStatus.COMPLETED) {
-      return NextResponse.json({ received: true });
-    }
-
-    const pkg = getPackage(packageType);
-    if (!pkg) {
-      return NextResponse.json({ received: true });
-    }
-
-    const creditsGranted = await grantCreditsForPackage(userId, pkg);
-
-    if (existing) {
-      await prisma.paymentOrder.update({
-        where: { id: existing.id },
-        data: {
-          status: PaymentStatus.COMPLETED,
-          creditsGranted,
-          stripeSessionId: session.id,
-          completedAt: new Date(),
-        },
-      });
-    } else {
-      await prisma.paymentOrder.create({
-        data: {
-          userId,
-          stripeSessionId: session.id,
-          packageType,
-          amountCents: session.amount_total ?? pkg.priceCny * 100,
-          creditsGranted,
-          status: PaymentStatus.COMPLETED,
-          completedAt: new Date(),
-        },
-      });
-    }
+  } catch (err) {
+    console.error(`[stripe webhook] ${event.type}:`, err);
+    return NextResponse.json({ error: "Handler failed" }, { status: 500 });
   }
 
   return NextResponse.json({ received: true });

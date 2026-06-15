@@ -131,6 +131,14 @@ function PricingContent() {
             <li>批量 ZIP 审计：按张数 × 上述单价</li>
           </ul>
         </div>
+
+        <p className="mt-8 text-center text-xs text-zinc-500">
+          支付即表示同意{" "}
+          <Link href="/terms" className="text-orange-600 hover:underline">
+            用户协议与退款说明
+          </Link>
+          。支付由 Stripe 安全处理。
+        </p>
       </main>
     </>
   );
